@@ -8,4 +8,4 @@ if [ -x "$ROOT/.venv/bin/python" ]; then
 else
   PY="$(command -v python3)"
 fi
-exec "$PY" -m matrix_connector
+exec "$PY" -m ninefold

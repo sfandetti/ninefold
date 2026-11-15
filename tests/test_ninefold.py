@@ -9,9 +9,9 @@ import unittest
 import urllib.error
 import urllib.request
 
-from matrix_connector.server import make_server
-from matrix_connector.service import MatrixService
-from matrix_connector.vendors import Vendors
+from ninefold.server import make_server
+from ninefold.service import NinefoldService
+from ninefold.vendors import Vendors
 
 
 BEARER = "test-bearer-token"
@@ -55,9 +55,9 @@ class ConnectorTest(unittest.TestCase):
             "ANTHROPIC_API_KEY": CLAUDE_KEY,
             "OPENAI_API_KEY": OPENAI_KEY,
             "CURSOR_API_KEY": CURSOR_KEY,
-            "MATRIX_BEARER_TOKEN": BEARER,
+            "NINEFOLD_BEARER_TOKEN": BEARER,
         }
-        self.service = MatrixService(Vendors(env, self.transport))
+        self.service = NinefoldService(Vendors(env, self.transport))
         self.httpd = make_server("127.0.0.1", 0, self.service, BEARER)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
@@ -115,8 +115,8 @@ class ConnectorTest(unittest.TestCase):
         status, body = self.request("/send_to_claude", {"message": "hi"}, bearer="nope")
         self.assertEqual(status, 401)
         self.assertNotIn(CLAUDE_KEY, json.dumps(body))
-        bare = Vendors({"MATRIX_BEARER_TOKEN": BEARER}, self.transport)
-        server = make_server("127.0.0.1", 0, MatrixService(bare), BEARER)
+        bare = Vendors({"NINEFOLD_BEARER_TOKEN": BEARER}, self.transport)
+        server = make_server("127.0.0.1", 0, NinefoldService(bare), BEARER)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -140,7 +140,7 @@ class ConnectorTest(unittest.TestCase):
 
     def test_mcp_lists_tools_and_calls_claude(self):
         status, body = self.request("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, protocol="2025-06-18")
-        self.assertEqual(body["result"]["serverInfo"]["name"], "matrix-connector")
+        self.assertEqual(body["result"]["serverInfo"]["name"], "ninefold")
         self.assertEqual(body["result"]["protocolVersion"], "2025-06-18")
         status, body = self.request("/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = [tool["name"] for tool in body["result"]["tools"]]

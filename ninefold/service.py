@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 
-from matrix_connector.vendors import Vendors, require_agent_id, require_message, normalize_repo
+from ninefold.vendors import Vendors, require_agent_id, require_message, normalize_repo
 
 
-class MatrixService:
+class NinefoldService:
     def __init__(self, vendors: Vendors):
         self.vendors = vendors
 

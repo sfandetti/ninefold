@@ -1,12 +1,12 @@
 [Unit]
-Description=Cloudflare Tunnel for matrix.noventia.studio
-After=network-online.target matrix-connector.service
+Description=Cloudflare Tunnel for ninefold.noventia.studio
+After=network-online.target ninefold.service
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=matrix
-Group=matrix
+User=ninefold
+Group=ninefold
 ExecStart=/usr/bin/cloudflared tunnel --config /etc/cloudflared/config.yml run
 Restart=on-failure
 RestartSec=5

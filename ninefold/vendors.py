@@ -6,9 +6,9 @@ import re
 from typing import Callable
 from urllib.parse import quote
 
-from matrix_connector.errors import MatrixError
-from matrix_connector.http_json import request_json
-from matrix_connector.redact import redact
+from ninefold.errors import NinefoldError
+from ninefold.http_json import request_json
+from ninefold.redact import redact
 
 Transport = Callable[[str, str, dict[str, str], dict | None, float], tuple[int, object]]
 
@@ -25,38 +25,38 @@ ALLOWED_REPO_HOSTS = {"github.com", "gitlab.com", "bitbucket.org"}
 
 def require_message(message: object) -> str:
     if not isinstance(message, str) or not message.strip():
-        raise MatrixError(400, "message is required")
+        raise NinefoldError(400, "message is required")
     if len(message) > MAX_MESSAGE:
-        raise MatrixError(400, "message is too long")
+        raise NinefoldError(400, "message is too long")
     return message
 
 
 def normalize_repo(repo: object) -> str:
     if not isinstance(repo, str) or not repo.strip():
-        raise MatrixError(400, "repo is required")
+        raise NinefoldError(400, "repo is required")
     text = repo.strip()
     if text.endswith(".git"):
         text = text[:-4]
     if "://" not in text:
         if not GITHUB_REPO.fullmatch(text):
-            raise MatrixError(400, "repo must be owner/name or an https URL on github.com, gitlab.com, or bitbucket.org")
+            raise NinefoldError(400, "repo must be owner/name or an https URL on github.com, gitlab.com, or bitbucket.org")
         return f"https://github.com/{text}"
     if not text.startswith("https://"):
-        raise MatrixError(400, "repo must be an https URL")
+        raise NinefoldError(400, "repo must be an https URL")
     host_and_path = text[len("https://"):]
     host, _, path = host_and_path.partition("/")
     host = host.lower().split(":", 1)[0]
     parts = [part for part in path.split("/") if part]
     if host not in ALLOWED_REPO_HOSTS or len(parts) < 2:
-        raise MatrixError(400, "repo must be an https URL on github.com, gitlab.com, or bitbucket.org")
+        raise NinefoldError(400, "repo must be an https URL on github.com, gitlab.com, or bitbucket.org")
     if any(part in {".", ".."} for part in parts):
-        raise MatrixError(400, "repo path is not valid")
+        raise NinefoldError(400, "repo path is not valid")
     return f"https://{host}/{'/'.join(parts[:2])}"
 
 
 def require_agent_id(agent_id: object) -> str:
     if not isinstance(agent_id, str) or not AGENT_ID.fullmatch(agent_id):
-        raise MatrixError(400, "id is not a valid agent id")
+        raise NinefoldError(400, "id is not a valid agent id")
     return agent_id
 
 
@@ -64,18 +64,18 @@ class Vendors:
     def __init__(self, env: dict[str, str], transport: Transport | None = None):
         self.env = env
         self.transport = transport or request_json
-        self._secrets = [env.get(name, "") for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CURSOR_API_KEY", "MATRIX_BEARER_TOKEN")]
+        self._secrets = [env.get(name, "") for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CURSOR_API_KEY", "NINEFOLD_BEARER_TOKEN")]
 
     def _call(self, method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float) -> tuple[int, object]:
         try:
             return self.transport(method, url, headers, body, timeout)
         except (ConnectionError, TimeoutError, OSError):
-            raise MatrixError(502, "the vendor could not be reached") from None
+            raise NinefoldError(502, "the vendor could not be reached") from None
 
     def _missing(self, name: str) -> str:
         value = self.env.get(name, "").strip()
         if not value:
-            raise MatrixError(503, f"{name} is not set")
+            raise NinefoldError(503, f"{name} is not set")
         return value
 
     def _vendor(self, status: int, payload: object, ok: range = range(200, 300)) -> dict:
@@ -91,7 +91,7 @@ class Vendors:
                     message = payload["message"]
             elif isinstance(payload, str) and payload:
                 message = payload
-            raise MatrixError(502, redact(message, self._secrets)[:500])
+            raise NinefoldError(502, redact(message, self._secrets)[:500])
         return payload
 
     def send_to_claude(self, message: str) -> str:
@@ -118,7 +118,7 @@ class Vendors:
             if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
                 parts.append(block["text"])
         if not parts:
-            raise MatrixError(502, "Claude returned no text")
+            raise NinefoldError(502, "Claude returned no text")
         return redact("".join(parts), self._secrets)
 
     def send_to_chatgpt(self, message: str) -> str:
@@ -142,7 +142,7 @@ class Vendors:
                 if isinstance(block, dict) and block.get("type") == "output_text" and isinstance(block.get("text"), str):
                     parts.append(block["text"])
         if not parts:
-            raise MatrixError(502, "ChatGPT returned no text")
+            raise NinefoldError(502, "ChatGPT returned no text")
         return redact("".join(parts), self._secrets)
 
     def send_to_cursor(self, message: str, repo: str) -> dict:
@@ -163,7 +163,7 @@ class Vendors:
         run = body.get("run") if isinstance(body.get("run"), dict) else {}
         agent_id = agent.get("id")
         if not isinstance(agent_id, str) or not agent_id:
-            raise MatrixError(502, "Cursor did not return an agent id")
+            raise NinefoldError(502, "Cursor did not return an agent id")
         return {
             "id": agent_id,
             "runId": run.get("id"),

@@ -7,9 +7,9 @@ import hashlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from matrix_connector.errors import MatrixError
-from matrix_connector.mcp import handle_mcp
-from matrix_connector.service import MatrixService
+from ninefold.errors import NinefoldError
+from ninefold.mcp import handle_mcp
+from ninefold.service import NinefoldService
 
 MAX_BODY = 1_000_000
 ROUTES = {
@@ -28,9 +28,9 @@ def token_matches(presented: str, expected: str) -> bool:
 
 
 class ConnectorHandler(BaseHTTPRequestHandler):
-    service: MatrixService
+    service: NinefoldService
     bearer: str
-    server_version = "matrix-connector"
+    server_version = "ninefold"
 
     def log_message(self, fmt: str, *args) -> None:
         return
@@ -41,7 +41,7 @@ class ConnectorHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         try:
             self._check_auth()
-        except MatrixError as exc:
+        except NinefoldError as exc:
             self._send(exc.status, {"error": exc.message})
             return
         if self.path.split("?", 1)[0] == "/mcp":
@@ -65,38 +65,38 @@ class ConnectorHandler(BaseHTTPRequestHandler):
                 self._send(status, payload)
                 return
             if path not in ROUTES:
-                raise MatrixError(404, "not found")
+                raise NinefoldError(404, "not found")
             if not isinstance(body, dict):
-                raise MatrixError(400, "JSON object required")
+                raise NinefoldError(400, "JSON object required")
             result = self.service.call(path[1:], {key: body.get(key) for key in ROUTES[path]})
             if path in {"/send_to_cursor", "/read_reply"}:
                 self._send(200, json.loads(result))
             else:
                 self._send(200, {"text": result})
-        except MatrixError as exc:
+        except NinefoldError as exc:
             self._send(exc.status, {"error": exc.message})
         except Exception:
             self._send(500, {"error": "internal error"})
 
     def _check_auth(self) -> None:
         if not self.bearer:
-            raise MatrixError(503, "MATRIX_BEARER_TOKEN is not set")
+            raise NinefoldError(503, "NINEFOLD_BEARER_TOKEN is not set")
         header = self.headers.get("Authorization", "")
         presented = header[7:] if header.startswith("Bearer ") else ""
         if not presented or not token_matches(presented, self.bearer):
-            raise MatrixError(401, "unauthorized")
+            raise NinefoldError(401, "unauthorized")
 
     def _read_json(self) -> object:
         length = int(self.headers.get("Content-Length") or "0")
         if length < 0 or length > MAX_BODY:
-            raise MatrixError(400, "body is too large")
+            raise NinefoldError(400, "body is too large")
         raw = self.rfile.read(length) if length else b""
         if not raw:
             return {}
         try:
             return json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise MatrixError(400, "body is not JSON") from exc
+            raise NinefoldError(400, "body is not JSON") from exc
 
     def _send(self, status: int, payload: dict) -> None:
         raw = json.dumps(payload).encode("utf-8")
@@ -108,7 +108,7 @@ class ConnectorHandler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
 
-def make_server(host: str, port: int, service: MatrixService, bearer: str) -> ThreadingHTTPServer:
+def make_server(host: str, port: int, service: NinefoldService, bearer: str) -> ThreadingHTTPServer:
     handler = type("BoundHandler", (ConnectorHandler,), {"service": service, "bearer": bearer})
     httpd = ThreadingHTTPServer((host, port), handler)
     httpd.daemon_threads = True
