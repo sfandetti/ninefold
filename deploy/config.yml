@@ -1,0 +1,11 @@
+# Copy to /etc/cloudflared/config.yml after Seth creates the tunnel.
+# Replace TUNNEL_UUID with the id from `cloudflared tunnel create`.
+# The credentials file is created by that command. It is a secret. Do not commit it.
+
+tunnel: TUNNEL_UUID
+credentials-file: /etc/cloudflared/TUNNEL_UUID.json
+
+ingress:
+  - hostname: matrix.noventia.studio
+    service: http://127.0.0.1:8787
+  - service: http_status:404
