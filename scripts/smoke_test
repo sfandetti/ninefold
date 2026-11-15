@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""One minimal call per provider through a temporary local connector.
+
+Prints pass or fail only. Never prints API keys or reply text.
+The Cursor check creates one cloud agent. It does not wait for that agent to finish.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import sys
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from ninefold.redact import redact
+from ninefold.server import make_server
+from ninefold.service import NinefoldService
+from ninefold.vendors import Vendors
+
+PING = "Reply with the single word pong."
+DEFAULT_REPO = "https://github.com/sfandetti/ninefold"
+CHECKS = (
+    ("claude", "ANTHROPIC_API_KEY", "/send_to_claude"),
+    ("chatgpt", "OPENAI_API_KEY", "/send_to_chatgpt"),
+    ("cursor", "CURSOR_API_KEY", "/send_to_cursor"),
+)
+
+
+def body_for(name: str, env: dict[str, str]) -> dict:
+    if name == "cursor":
+        repo = env.get("NINEFOLD_SMOKE_REPO", "").strip() or DEFAULT_REPO
+        return {"message": PING + " Do not change files or push.", "repo": repo}
+    return {"message": PING}
+
+
+def judge(name: str, status: int, payload: object, secrets: list[str]) -> str:
+    if status == 200 and _succeeded(name, payload):
+        return f"{name} pass"
+    message = "call failed"
+    if isinstance(payload, dict) and isinstance(payload.get("error"), str):
+        message = payload["error"]
+    return f"{name} fail: {redact(message, secrets)}"
+
+
+def _succeeded(name: str, payload: object) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    if name == "cursor":
+        return isinstance(payload.get("id"), str) and bool(payload["id"])
+    return isinstance(payload.get("text"), str) and bool(payload["text"].strip())
+
+
+def report(env: dict[str, str], post) -> list[str]:
+    secrets = [env.get(key, "") for _name, key, _path in CHECKS]
+    secrets.append(env.get("NINEFOLD_BEARER_TOKEN", ""))
+    lines = []
+    for name, key, path in CHECKS:
+        if not env.get(key, "").strip():
+            lines.append(f"{name} fail: {key} is not set")
+            continue
+        try:
+            status, payload = post(path, body_for(name, env))
+        except Exception:
+            lines.append(f"{name} fail: the connector could not be reached")
+            continue
+        lines.append(judge(name, status, payload, secrets))
+    return lines
+
+
+def serve(env: dict[str, str]):
+    bearer = secrets.token_urlsafe(32)
+    child = dict(env)
+    child["NINEFOLD_BEARER_TOKEN"] = bearer
+    httpd = make_server("127.0.0.1", 0, NinefoldService(Vendors(child)), bearer)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+
+    def post(path: str, body: dict) -> tuple[int, object]:
+        data = json.dumps(body).encode("utf-8")
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{httpd.server_address[1]}{path}",
+            data=data,
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {bearer}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                return response.status, json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", "replace")
+            try:
+                payload = json.loads(raw) if raw else {}
+            except json.JSONDecodeError:
+                payload = {"error": "call failed"}
+            return exc.code, payload
+
+    return httpd, thread, post
+
+
+def main() -> int:
+    env = dict(os.environ)
+    httpd = None
+    thread = None
+    try:
+        if any(env.get(key, "").strip() for _name, key, _path in CHECKS):
+            httpd, thread, post = serve(env)
+        else:
+            post = None
+        lines = report(env, post or _unused_post)
+    finally:
+        if httpd is not None:
+            httpd.shutdown()
+            httpd.server_close()
+        if thread is not None:
+            thread.join(timeout=3)
+    for line in lines:
+        print(line, flush=True)
+    return 0 if lines and all(line.endswith(" pass") for line in lines) else 1
+
+
+def _unused_post(path: str, body: dict) -> tuple[int, object]:
+    raise RuntimeError("no connector")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
