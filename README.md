@@ -11,7 +11,7 @@ Juno calls one HTTPS service. The same four operations are available as plain HT
 | `send_to_cursor` | Launches a Cursor cloud agent on a repository and returns its id. This is a long job, not a one-shot chat reply. |
 | `read_reply` | That agent's status, plus the text of runs that have already finished. |
 
-The process listens on `127.0.0.1:8787` only. Cloudflare Tunnel (`cloudflared`) is what makes `https://ninefold.noventia.studio` answer. The public name is not live until the DNS steps below are done.
+The process listens on `127.0.0.1:8787` only. Cloudflare Tunnel (`cloudflared`) is what makes `https://ninefoldconnect.io` answer. The public name is not live until the DNS steps below are done.
 
 ## HTTP
 
@@ -45,7 +45,7 @@ Tools: `send_to_claude`, `send_to_chatgpt`, `send_to_cursor`, `read_reply`.
 
 Juno adds the remote MCP server as:
 
-- URL: `https://ninefold.noventia.studio/mcp`
+- URL: `https://ninefoldconnect.io/mcp`
 - Auth: bearer token, the value of `NINEFOLD_BEARER_TOKEN`
 
 That URL will not resolve until Seth finishes the DNS steps.
@@ -102,31 +102,33 @@ sudo cp /opt/ninefold/deploy/cloudflared.service /etc/systemd/system/cloudflared
 
 Do not start the tunnel unit yet. The config still says `TUNNEL_UUID`, and the hostname does not work until DNS is moved. The steps in the next section are Seth's.
 
-## Known blocker: noventia.studio DNS is at DigitalOcean
+## Known blocker: ninefoldconnect.io DNS is at Porkbun
 
-`ninefold.noventia.studio` cannot go live on this tunnel while the domain's DNS stays only at DigitalOcean.
+`ninefoldconnect.io` is the public name. `ninefoldconnect.com` is registered and is not the tunnel hostname.
 
-Cloudflare Tunnel answers for a hostname only when that hostname is on a zone Cloudflare controls. A CNAME at DigitalOcean, by itself, does not do that. Cloudflare must be in the DNS path so it can present the certificate for `ninefold.noventia.studio` and route the name to the tunnel.
+`ninefoldconnect.io` cannot go live on this tunnel while its DNS stays only at Porkbun.
+
+Cloudflare Tunnel answers for a hostname only when that hostname is on a zone Cloudflare controls. A CNAME or ALIAS at Porkbun, by itself, does not do that. Cloudflare must be in the DNS path so it can present the certificate for `ninefoldconnect.io` and route the apex to the tunnel.
 
 Nothing in this repo can move the zone. These are Seth's steps.
 
 ### Option A, the one that matches this hostname
 
-Move the whole `noventia.studio` zone from DigitalOcean to Cloudflare.
+Move the `ninefoldconnect.io` zone from Porkbun to Cloudflare.
 
-1. In the Cloudflare dashboard, add the site `noventia.studio`.
-2. Copy every DNS record that exists at DigitalOcean into Cloudflare before changing anything at the registrar. Mail, www, and any other name will break if a record is left behind.
-3. At the registrar, change the nameservers for `noventia.studio` to the two Cloudflare nameservers Cloudflare shows. This is the registrar step, not a DigitalOcean step and not something Juno can do from the Linux box.
+1. In the Cloudflare dashboard, add the site `ninefoldconnect.io`.
+2. Copy every DNS record that exists at Porkbun into Cloudflare before changing nameservers. Mail and any other name will break if a record is left behind.
+3. At Porkbun, change the nameservers for `ninefoldconnect.io` to the two Cloudflare nameservers Cloudflare shows. This is the registrar step. Juno cannot do it from the Linux box.
 4. Wait until Cloudflare says the zone is active.
 
-### Option B, if the zone must stay at DigitalOcean
+### Option B, if the zone must stay at Porkbun
 
-Keep the domain at DigitalOcean and do not use `ninefold.noventia.studio` until one of these is true:
+Keep the domain at Porkbun and do not use `ninefoldconnect.io` for the tunnel until one of these is true:
 
-- Cloudflare for SaaS (a paid plan) is set up for this hostname, and Seth adds the verification records Cloudflare asks for at DigitalOcean, or
-- Seth picks a different hostname on a domain that is already hosted at Cloudflare, and replaces `ninefold.noventia.studio` in `deploy/config.yml` and in Juno's MCP URL.
+- Cloudflare for SaaS (a paid plan) is set up for this hostname, and Seth adds the verification records Cloudflare asks for at Porkbun, or
+- Seth picks a different hostname on a domain that is already hosted at Cloudflare, and replaces `ninefoldconnect.io` in `deploy/config.yml` and in Juno's MCP URL.
 
-A normal CNAME at DigitalOcean pointing at `something.cfargotunnel.com` is not enough for this hostname.
+A normal CNAME or ALIAS at Porkbun pointing at `something.cfargotunnel.com` is not enough for this hostname.
 
 ### After the zone is on Cloudflare (Seth)
 
@@ -134,16 +136,16 @@ A normal CNAME at DigitalOcean pointing at `something.cfargotunnel.com` is not e
 2. `cloudflared tunnel create ninefold`. Note the UUID it prints.
 3. Put that UUID in `/etc/cloudflared/config.yml` in both places that say `TUNNEL_UUID`.
 4. Move the credentials JSON that the create command wrote to `/etc/cloudflared/<UUID>.json`. `sudo chown ninefold:ninefold` that file and `/etc/cloudflared/config.yml`. Mode `600` on the JSON.
-5. In Cloudflare DNS for `noventia.studio` (or `cloudflared tunnel route dns ninefold ninefold.noventia.studio`), add the CNAME for `ninefold` to `<UUID>.cfargotunnel.com`. Proxy it (orange cloud).
+5. In Cloudflare DNS for `ninefoldconnect.io` (or `cloudflared tunnel route dns ninefold ninefoldconnect.io`), route the apex to `<UUID>.cfargotunnel.com`. Proxy it (orange cloud).
 6. `sudo systemctl enable --now cloudflared`
-7. Give Juno only the bearer token and the URL `https://ninefold.noventia.studio/mcp`.
+7. Give Juno only the bearer token and the URL `https://ninefoldconnect.io/mcp`.
 
 ## What Seth does himself
 
 1. Create `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `CURSOR_API_KEY`. Put them in `/etc/ninefold.env` on the box. Do not send them to Juno or put them in this repo.
 2. Generate `NINEFOLD_BEARER_TOKEN` (for example `openssl rand -hex 32`). Put it in the same env file. This is the only secret Juno gets.
-3. Move `noventia.studio` to Cloudflare, or choose option B above. Copy existing DNS records first. Change nameservers at the registrar.
-4. Log in with `cloudflared tunnel login`, create the tunnel, and route `ninefold.noventia.studio`.
+3. Move `ninefoldconnect.io` to Cloudflare, or choose option B above. Copy existing DNS records first. Change nameservers at Porkbun.
+4. Log in with `cloudflared tunnel login`, create the tunnel, and route `ninefoldconnect.io`.
 
 Juno can clone, create the venv, install the systemd unit, and start `ninefold` before any of that. The public URL stays down until Seth finishes steps 3 and 4.
 

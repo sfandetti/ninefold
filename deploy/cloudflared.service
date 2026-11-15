@@ -1,5 +1,5 @@
 [Unit]
-Description=Cloudflare Tunnel for ninefold.noventia.studio
+Description=Cloudflare Tunnel for ninefoldconnect.io
 After=network-online.target ninefold.service
 Wants=network-online.target
 
